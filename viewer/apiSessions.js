@@ -30,6 +30,7 @@ const ipaddr = require('ipaddr.js');
 const { LRUCache } = require('lru-cache');
 const sanitizeHtml = require('sanitize-html');
 const BuildQuery = require('./buildQuery');
+const HttpRender = require('./httpRender');
 
 // Replace pug's escape with the same algorithm plus {. Detail HTML must be
 // sanitized with decodeEntities:false so the &#123; survives to the client.
@@ -359,7 +360,10 @@ class SessionAPIs {
         reqFields: Config.headers('headers-http-request'),
         resFields: Config.headers('headers-http-response'),
         emailFields: Config.headers('headers-email'),
-        showFrames: req.query.showFrames
+        showFrames: req.query.showFrames,
+        renderBase: HttpRender.isEnabled() && session.id !== undefined
+          ? `api/session/${encodeURIComponent(req.params.nodeName)}/${encodeURIComponent(session.id)}/render/`
+          : undefined
       }, (err, data) => {
         if (err) {
           console.trace('ERROR - rendering localSession detail - ', util.inspect(err, false, 50));
