@@ -2005,6 +2005,18 @@ app.get( // render a plain text http response endpoint, security headers must pr
   HttpRender.render
 );
 
+app.get( // follow a link on a rendered page to the captured copy of its target
+  ['/api/session/:nodeName/:id/link'],
+  [HttpRender.securityHeaders, logAction(), User.checkPermissions(['hidePcap'])],
+  HttpRender.link
+);
+
+app.get( // navigable responses of a session for links on a page rendered on another node
+  ['/api/session/:nodeName/:id/httppages'],
+  [HttpRender.securityHeaders, checkProxyRequest, User.checkPermissions(['hidePcap'])],
+  HttpRender.getPages
+);
+
 app.get( // stylesheets/images/fonts of a session for a page rendered on another node
   ['/api/session/:nodeName/:id/httpresources'],
   [HttpRender.securityHeaders, checkProxyRequest, User.checkPermissions(['hidePcap'])],

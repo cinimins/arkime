@@ -1,9 +1,10 @@
-use Test::More tests => 22;
+use Test::More tests => 30;
 
 use Cwd;
 use URI::Escape;
 use ArkimeTest;
 use JSON;
+use MIME::Base64 qw(encode_base64url);
 use strict;
 
 my $pwd = "*/pcap";
@@ -27,6 +28,21 @@ my $pwd = "*/pcap";
     ok($res->content =~ m{<meta http-equiv="Content-Security-Policy" content="default-src 'none'}, "render meta csp");
     ok($res->content !~ m{<script}i, "render has no script");
     ok($res->content =~ m{Arkime render}, "render info box");
+
+# links on a rendered page, http-simple-get has a link to its own page only if captured
+    $res = $ArkimeTest::userAgent->get("http://$ArkimeTest::host:8123/api/session/test/$encodedId/link?u=" . encode_base64url("http://xxxxxxxxxxxxx.xxx.com/"));
+    is($res->code, 200, "link to captured page");
+    ok($res->previous && $res->previous->code == 302, "link redirects");
+    ok($res->previous && $res->previous->header('Location') =~ m{^\.\./\.\./test/.*/render/1$}, "link redirects to render");
+    ok($res->header('Content-Security-Policy') =~ /^sandbox;/, "link target csp");
+
+    $res = $ArkimeTest::userAgent->get("http://$ArkimeTest::host:8123/api/session/test/$encodedId/link?u=" . encode_base64url("http://never.captured.invalid/"));
+    is($res->code, 404, "link to page not captured");
+    ok($res->content =~ /not captured/, "link not captured page");
+    ok($res->header('Content-Security-Policy') =~ /^sandbox;/, "link not captured csp");
+
+    $res = $ArkimeTest::userAgent->get("http://$ArkimeTest::host:8123/api/session/test/$encodedId/link?u=" . encode_base64url("javascript:alert(1)"));
+    is($res->code, 400, "link javascript refused");
 
 # through another viewer, headers must survive the proxy
     $res = $ArkimeTest::userAgent->get("http://$ArkimeTest::host:8125/api/session/test/$encodedId/render/1");

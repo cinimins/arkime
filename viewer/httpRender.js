@@ -324,7 +324,7 @@ function buildExchanges (items) {
 
   for (const item of items) {
     if (item.http) {
-      const msg = { ...item.http, headersMap: parseHeaders(item.http.headers), body: null };
+      const msg = { ...item.http, ts: item.ts, headersMap: parseHeaders(item.http.headers), body: null };
       if (msg.type === 'request') {
         pending.push(msg);
       } else {
@@ -383,6 +383,31 @@ function resourceList (exchanges) {
   return list;
 }
 
+// Responses a link can navigate to: everything with a body plus redirects
+function pageList (exchanges) {
+  const list = [];
+  for (const ex of exchanges) {
+    const u = requestUrl(ex.request);
+    if (!u || !Number.isInteger(ex.status)) { continue; }
+    const redirect = ex.status >= 300 && ex.status < 400 && ex.headersMap.location ? ex.headersMap.location : undefined;
+    if (!ex.renderable && !redirect) { continue; }
+    list.push({ url: u.href, responseNum: ex.responseNum, status: ex.status, location: redirect, hasBody: !!ex.body?.length });
+  }
+  return list;
+}
+
+// Best response for a URL: a page with content, then a redirect, then errors
+function pagePreference (p) {
+  if (p.status >= 200 && p.status < 300 && p.hasBody) { return 0; }
+  if (p.location) { return 1; }
+  if (p.hasBody) { return 2; }
+  return 3;
+}
+
+function b64url (str) {
+  return Buffer.from(str, 'utf8').toString('base64url');
+}
+
 // ----------------------------------------------------------------------------
 // Resource lookup across sessions
 // ----------------------------------------------------------------------------
@@ -435,7 +460,7 @@ class RenderContext {
     return [...variants];
   }
 
-  async searchSessions (urls) {
+  async searchSessions (urls, timeWindow) {
     const variantToKey = new Map();
     for (const u of urls) {
       for (const v of RenderContext.uriVariants(u)) {
@@ -443,15 +468,16 @@ class RenderContext {
       }
     }
 
-    let to = this.main.lastPacket + this.lookaheadMs;
-    let from = this.main.firstPacket - this.lookbackMs;
+    const lookbackMs = timeWindow?.lookbackMs ?? this.lookbackMs;
+    let to = this.main.lastPacket + (timeWindow?.lookaheadMs ?? this.lookaheadMs);
+    let from = this.main.firstPacket - lookbackMs;
     const timeLimit = this.req.user?.getTimeLimit?.();
     if (timeLimit) {
       from = Math.max(from, to - timeLimit * 3600 * 1000);
     }
     if (!Number.isFinite(from) || !Number.isFinite(to)) {
       to = Date.now();
-      from = to - this.lookbackMs;
+      from = to - lookbackMs;
     }
 
     const filter = [
@@ -470,9 +496,9 @@ class RenderContext {
     }
 
     const query = {
-      size: 500,
+      size: timeWindow?.size ?? 500,
       _source: false,
-      fields: ['node', 'firstPacket', 'lastPacket', 'http.uri'],
+      fields: ['node', 'firstPacket', 'lastPacket', 'http.uri', 'http.statuscode'],
       query: { bool: { filter } },
       sort: [{ lastPacket: { order: 'desc' } }]
     };
@@ -487,10 +513,13 @@ class RenderContext {
       const uris = [].concat(fields['http.uri'] ?? []);
       const keys = new Set(uris.map(v => variantToKey.get(v)).filter(Boolean));
       if (keys.size === 0) { continue; }
+      // A session that only answered 1xx, 204 or 304 has nothing to show
+      const codes = [].concat(fields['http.statuscode'] ?? []).map(Number);
       hits.push({
         sid: Db.session2Sid(hit),
         node: first(fields.node),
         firstPacket: +first(fields.firstPacket),
+        hasContent: codes.length === 0 || codes.some(c => c >= 200 && c !== 204 && c !== 304),
         keys
       });
     }
@@ -525,6 +554,46 @@ class RenderContext {
         }
       });
     });
+  }
+
+  // Navigable responses of a session, from whichever node stores it
+  async sessionPages (node, sid) {
+    if (await ViewerUtils.isLocalView(node)) {
+      return pageList(await localExchanges(node, sid));
+    }
+
+    if (!NODE_RE.test(node) || !SID_RE.test(sid)) { return []; }
+    return new Promise((resolve) => {
+      ViewerUtils.makeRequest(node, `/api/session/${node}/${sid}/httppages`, this.req.user, (err, response) => {
+        if (err) { return resolve([]); }
+        try {
+          const pages = JSON.parse(response).pages;
+          resolve(Array.isArray(pages) ? pages : []);
+        } catch {
+          resolve([]);
+        }
+      });
+    });
+  }
+
+  linkWindow () {
+    const ms = configInt('httpRenderLinkWindowHours', 168) * 3600 * 1000;
+    return { lookbackMs: ms, lookaheadMs: ms, size: 2000 };
+  }
+
+  // Which of these link targets appear as http.uri of a captured session
+  async capturedLinkKeys (urls) {
+    const keys = new Set();
+    if (urls.length === 0) { return keys; }
+    try {
+      for (const hit of await this.searchSessions(urls, this.linkWindow())) {
+        if (!hit.hasContent) { continue; }
+        for (const k of hit.keys) { keys.add(k); }
+      }
+    } catch (err) {
+      console.log('ERROR - httpRender link lookup', util.inspect(err, false, 50));
+    }
+    return keys;
   }
 
   // Make sure everything we can find for these urls is in the index
@@ -698,6 +767,25 @@ class RenderContext {
 
     const self = this;
     const url = (raw) => parseUrl(raw, baseUrl ?? undefined);
+
+    // Find out up front which link targets were captured, one db query for all
+    const linkTargets = new Map();
+    sanitizeHtml(html, {
+      allowedTags: ['a', 'area'],
+      allowedAttributes: false,
+      transformTags: {
+        '*': (tagName, attribs) => {
+          const target = (tagName === 'a' || tagName === 'area') && attribs.href ? url(attribs.href) : null;
+          if (target && /^https?:$/.test(target.protocol) && linkTargets.size < 1000) {
+            linkTargets.set(urlKey(target), target);
+          }
+          return { tagName, attribs: {} };
+        }
+      }
+    });
+    const captured = await this.capturedLinkKeys([...linkTargets.values()]);
+    this.stats.links = 0;
+    this.stats.linksCaptured = 0;
     const img = (raw) => self.token(url(raw), 'asset');
     const srcset = (value) => parseSrcset(value)
       .map(([u, desc]) => img(u) + (desc ? ' ' + desc.replace(/[^\w.\s]/g, '') : ''))
@@ -732,11 +820,24 @@ class RenderContext {
           } else if (value.trim().startsWith('#')) {
             out[attr] = value; // in page anchor or svg reference
           } else {
-            // Never navigate to the live site, show where it went instead
-            out[attr] = '#';
+            // Never navigate to the live site: captured pages open their
+            // captured copy, everything else goes nowhere
+            const target = (tagName === 'a' || tagName === 'area') ? url(value) : null;
+            const shown = target?.href ?? value;
+            const isWeb = target && /^https?:$/.test(target.protocol);
+            if (isWeb) { self.stats.links++; }
+            let note;
+            if (isWeb && captured.has(urlKey(target))) {
+              self.stats.linksCaptured++;
+              // Relative to .../render/N, so it works under any webBasePath
+              out[attr] = '../link?u=' + b64url(target.href);
+              note = 'Captured: ' + shown;
+            } else {
+              out[attr] = '#';
+              note = (isWeb ? 'Not in capture: ' : '') + shown;
+            }
             if (tagName === 'a' || tagName === 'area') {
-              const target = url(value);
-              out.title = attribs.title ? `${attribs.title} (${target?.href ?? value})` : (target?.href ?? value);
+              out.title = attribs.title ? `${attribs.title} (${note})` : note;
             }
           }
           break;
@@ -892,8 +993,12 @@ function documentHead (title) {
     (title !== undefined ? `<title>${escapeHtml(title)}</title>` : '');
 }
 
+// A value is text, or { text, href } for a link
 function infoBox (info) {
-  const rows = info.map(([k, v]) => `<tr><td style="all:revert;padding:1px 8px 1px 0;font-weight:bold;vertical-align:top">${escapeHtml(k)}</td><td style="all:revert;padding:1px 0;word-break:break-all">${escapeHtml(v)}</td></tr>`).join('');
+  const cell = (v) => v?.href
+    ? `<a style="all:revert;color:#0645ad;text-decoration:underline" href="${escapeHtml(v.href)}">${escapeHtml(v.text)}</a>`
+    : escapeHtml(v);
+  const rows = info.map(([k, v]) => `<tr><td style="all:revert;padding:1px 8px 1px 0;font-weight:bold;vertical-align:top">${escapeHtml(k)}</td><td style="all:revert;padding:1px 0;word-break:break-all">${cell(v)}</td></tr>`).join('');
   return '<details style="all:initial;position:fixed;z-index:2147483647;right:8px;bottom:8px;max-width:480px;background:#fff;color:#222;border:1px solid #888;border-radius:4px;padding:4px 8px;font:12px/1.4 sans-serif;opacity:.92;box-shadow:0 1px 4px rgba(0,0,0,.3)">' +
     '<summary style="all:revert;cursor:pointer;font-weight:bold">Arkime render &middot; scripts disabled</summary>' +
     `<table style="all:revert;border-collapse:collapse;margin-top:4px;font:inherit;color:inherit">${rows}</table>` +
@@ -929,6 +1034,23 @@ class HttpRender {
     return next();
   }
 
+  // Badge rows: the Arkime session (linked to it in the sessions page) and
+  // when the response was captured
+  static sessionInfo (main, response) {
+    const rows = [];
+    if (main?.id) {
+      const params = new URLSearchParams({ expression: `id == ${Db.sid2Id(main.id)}`, openAll: '1' });
+      if (Number.isFinite(main.firstPacket)) { params.set('startTime', Math.floor(main.firstPacket / 1000)); }
+      if (Number.isFinite(main.lastPacket)) { params.set('stopTime', Math.ceil(main.lastPacket / 1000)); }
+      // The page is served at <base>/api/session/:node/:id/render/:n
+      rows.push(['Arkime session', { text: main.id, href: `../../../../../sessions?${params}` }]);
+    }
+    if (Number.isFinite(response.ts)) {
+      rows.push(['Timestamp', new Date(response.ts).toISOString().replace('T', ' ').replace('Z', ' UTC')]);
+    }
+    return rows;
+  }
+
   // The complete document for one response
   static async buildPage (ctx, response) {
     const pageUrl = requestUrl(response.request);
@@ -937,25 +1059,27 @@ class HttpRender {
     const kind = classify(contentType, body);
     const info = [
       ['URL', pageUrl?.href ?? 'unknown'],
-      ['Status', response.startLine ?? String(response.status)],
-      ['Content-Type', contentType || 'none'],
-      ['Body', `${body.length} bytes`]
+      ['Status', response.startLine ?? String(response.status)]
     ];
 
+    let html;
+    if (kind === 'html') {
+      html = await ctx.renderHtml(decodeText(body, contentType, 'html'), pageUrl);
+      if (html.baseUrl && html.baseUrl !== pageUrl) { info.push(['Base', html.baseUrl.href]); }
+    }
+    info.push(...HttpRender.sessionInfo(ctx.main, response));
+
+    const title = pageUrl?.href ?? 'Arkime render';
     let page;
     if (kind === 'html') {
-      const { doctype, body: html, baseUrl } = await ctx.renderHtml(decodeText(body, contentType, 'html'), pageUrl);
-      if (baseUrl && baseUrl !== pageUrl) { info.push(['Base', baseUrl.href]); }
-      info.push(['Resources', `${ctx.stats.found} inlined, ${ctx.stats.missing} not found in capture`]);
-      info.push(['Sessions read', String(ctx.fetchedSessions.size)]);
-      page = doctype + documentHead() + html + infoBox(info);
+      page = html.doctype + documentHead() + html.body + infoBox(info);
     } else if (kind === 'image') {
       const uri = `data:${assetMime(contentType, body)};base64,${body.toString('base64')}`;
-      page = simplePage(pageUrl?.href ?? 'Arkime render', `<img alt="" style="max-width:100%" src="${uri}">`, info);
+      page = simplePage(title, `<img alt="" style="max-width:100%" src="${uri}">`, info);
     } else if (kind === 'text') {
-      page = simplePage(pageUrl?.href ?? 'Arkime render', `<pre style="white-space:pre-wrap">${escapeHtml(decodeText(body, contentType, 'text'))}</pre>`, info);
+      page = simplePage(title, `<pre style="white-space:pre-wrap">${escapeHtml(decodeText(body, contentType, 'text'))}</pre>`, info);
     } else {
-      page = simplePage(pageUrl?.href ?? 'Arkime render', '<p>This response can\'t be rendered as a web page.</p>', info);
+      page = simplePage(title, '<p>This response can\'t be rendered as a web page.</p>', info);
     }
     return page;
   }
@@ -1004,6 +1128,97 @@ class HttpRender {
   }
 
   /**
+   * GET - /api/session/:nodeName/:id/link?u=<base64url url>
+   *
+   * Navigation from a rendered page. Finds the captured response for the url
+   * that is closest in time to the session the link was clicked in (any node,
+   * any pcap), follows captured redirects and sends the browser to its
+   * rendered version. Shows a "not captured" page otherwise.
+   * @name /session/:nodeName/:id/link
+   * @param {string} u - The target url, base64url encoded
+   * @returns {html} A redirect to the rendered page
+   */
+  static async link (req, res) {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    let target;
+    try {
+      target = ArkimeUtil.isString(req.query.u) && req.query.u.length < 12000 ? parseUrl(Buffer.from(req.query.u, 'base64url').toString('utf8')) : null;
+    } catch { target = null; }
+    if (!target || !/^https?:$/.test(target.protocol)) {
+      return res.status(400).send(simplePage('Arkime render', '<p>Bad link</p>'));
+    }
+    target.hash = '';
+
+    try {
+      const session = await Db.getSession(req.params.id, { _source: false, fields: ['firstPacket', 'lastPacket'] });
+      const ctx = new RenderContext(req, {
+        nodeName: req.params.nodeName,
+        id: req.params.id,
+        firstPacket: +first(session.fields?.firstPacket),
+        lastPacket: +first(session.fields?.lastPacket)
+      });
+
+      const visited = new Set();
+      let url = target;
+      let fallback; // last redirect found, shown if its target wasn't captured
+      for (let hop = 0; hop < 6 && url && !visited.has(urlKey(url)); hop++) {
+        visited.add(urlKey(url));
+        const key = urlKey(url);
+        let found;
+        let checked = 0;
+        for (const hit of await ctx.searchSessions([url], ctx.linkWindow())) {
+          if (!hit.hasContent) { continue; }
+          if (checked++ >= ctx.maxSessions) { break; }
+          const pages = (await ctx.sessionPages(hit.node, hit.sid))
+            .filter(p => { const u = parseUrl(p.url); return u && urlKey(u) === key; })
+            .sort((a, b) => pagePreference(a) - pagePreference(b));
+          // Prefer a session with real content over one with only a 304 or error
+          if (pages.length && (!found || pagePreference(pages[0]) < pagePreference(found.page))) {
+            found = { hit, page: pages[0] };
+            if (pagePreference(pages[0]) === 0) { break; }
+          }
+        }
+        if (!found) { break; }
+        fallback = found;
+        if (!found.page.location) { break; }
+        // Follow the redirect if its target was captured too
+        url = parseUrl(found.page.location, url);
+        if (url && !/^https?:$/.test(url.protocol)) { url = null; }
+      }
+
+      if (!fallback) {
+        return res.status(404).send(simplePage('Not in capture', '<h3>This page was not captured</h3>' +
+          `<p>No captured session contains a response for</p><p><code>${escapeHtml(target.href)}</code></p>` +
+          '<p>Use the back button of your browser to return.</p>'));
+      }
+      // From .../:nodeName/:id/link to .../:node/:sid/render/:n
+      return res.redirect(302, `../../${encodeURIComponent(fallback.hit.node)}/${encodeURIComponent(fallback.hit.sid)}/render/${fallback.page.responseNum}`);
+    } catch (err) {
+      console.log(`ERROR - ${req.method} /api/session/%s/%s/link`, ArkimeUtil.sanitizeStr(req.params.nodeName), ArkimeUtil.sanitizeStr(req.params.id), util.inspect(err, false, 50));
+      return res.status(500).send(simplePage('Arkime render', '<p>Error following link</p>'));
+    }
+  }
+
+  /**
+   * GET - /api/session/:nodeName/:id/httppages
+   *
+   * Used between viewers to find out which urls a session on another node
+   * can render, for links on rendered pages.
+   * @ignore
+   * @name /session/:nodeName/:id/httppages
+   * @returns {object} pages - url, responseNum, status, redirect location and whether there is a body
+   */
+  static async getPages (req, res) {
+    res.setHeader('Content-Type', 'application/json');
+    try {
+      return res.send(JSON.stringify({ pages: pageList(await localExchanges(req.params.nodeName, req.params.id)) }));
+    } catch (err) {
+      console.log(`ERROR - ${req.method} /api/session/%s/%s/httppages`, ArkimeUtil.sanitizeStr(req.params.nodeName), ArkimeUtil.sanitizeStr(req.params.id), util.inspect(err, false, 50));
+      return res.status(500).send(JSON.stringify({ pages: [] }));
+    }
+  }
+
+  /**
    * GET - /api/session/:nodeName/:id/httpresources
    *
    * Used between viewers when a page rendered on one node needs stylesheets,
@@ -1032,6 +1247,6 @@ class HttpRender {
 }
 
 // For tests
-HttpRender.internals = { buildExchanges, RenderContext, classify, decompress, decodeText, sniffType, requestUrl, CSP_HEADER };
+HttpRender.internals = { buildExchanges, RenderContext, classify, decompress, decodeText, sniffType, requestUrl, pageList, CSP_HEADER };
 
 module.exports = HttpRender;
