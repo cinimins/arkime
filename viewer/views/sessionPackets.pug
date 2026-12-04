@@ -1,3 +1,10 @@
+mixin httpRenderButton(item)
+  if (renderBase && item.http && item.http.type === 'response' && item.http.renderable)
+    div.http-render
+      a.btn.btn-sm.btn-outline-info.http-render-btn(href=renderBase + item.http.responseNum, target='_blank', rel='noopener noreferrer', title='Render this HTTP response in a new tab. Scripts are removed and never executed, only images, CSS and fonts captured by Arkime are loaded.')
+        span.fa.fa-eye
+        | &nbsp;Render
+
 if (session._err)
   div.alert.alert-danger
     span.fa.fa-exclamation-triangle
@@ -41,6 +48,7 @@ else
                      | &nbsp; #{key} &nbsp;
                 span.pull-right #{item.bytes}&nbsp;
                   span.bytes
+            +httpRenderButton(item)
             |!{item.html}
           div.col-md-6
         else
@@ -55,6 +63,7 @@ else
                      | &nbsp; #{key} &nbsp;
                 span.pull-right #{item.bytes}&nbsp;
                   span.bytes
+            +httpRenderButton(item)
             |!{item.html}
 
   else
@@ -67,6 +76,7 @@ else
                 em.ts-value #{item.ts}
                 span.pull-right #{item.bytes}&nbsp;
                   span.bytes
+            +httpRenderButton(item)
             |!{item.html}
           div.col-md-6
         else
@@ -76,4 +86,5 @@ else
                 em.ts-value #{item.ts}
                 span.pull-right #{item.bytes}&nbsp;
                   span.bytes
+            +httpRenderButton(item)
             |!{item.html}
