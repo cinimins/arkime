@@ -1,0 +1,8 @@
+{
+  "name": "arkime-render-tests",
+  "private": true,
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "pngjs": "7.0.0"
+  }
+}

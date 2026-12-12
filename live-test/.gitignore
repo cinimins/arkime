@@ -1,0 +1,4 @@
+results/
+# own captures stay local, only the empty folder is tracked
+pcap/*
+!pcap/.gitkeep

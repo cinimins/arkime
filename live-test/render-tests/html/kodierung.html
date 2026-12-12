@@ -1,0 +1,21 @@
+<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>D · Kodierungen und Antworttypen</title><style>
+body{font-family:system-ui,sans-serif;margin:0;color:#222;background:#fafafa}
+header{background:#34495e;color:#fff;padding:14px 28px} header h1{margin:0;font-size:24px}
+.legend{margin:6px 0 0;font-size:14px}
+.legend b.g{color:#7ee787} .legend b.r{color:#ff8a80} .legend b.x{color:#ccc}
+main{padding:12px 28px 60px;max-width:1100px}
+table{border-collapse:collapse;width:100%;background:#fff;margin:10px 0 22px}
+th,td{border:1px solid #ccc;padding:6px 8px;text-align:left;vertical-align:middle}
+th{background:#eef1f4} td.nr{width:40px;color:#666} td.res{width:300px}
+.ok{color:#1a7f37;font-weight:bold} .bad{color:#c00;font-weight:bold} .grau{color:#777}
+.box{display:inline-block;width:64px;height:64px;background:#d00;position:relative;vertical-align:middle}
+.box img{position:absolute;left:0;top:0;width:64px;height:64px}
+.box.leer{background:#bbb}
+.bg{display:inline-block;width:64px;height:64px;background-color:#d00;background-size:64px 64px;background-repeat:no-repeat;vertical-align:middle}
+.hint{font-size:13px;color:#555}
+code{background:#eef1f4;padding:0 3px}
+a[title^="Captured"]::after{content:" \25CF  mitgeschnitten";color:#1a7f37;font-size:80%}
+a[title^="Not in capture"]{color:#888;text-decoration:line-through}
+a[title^="Not in capture"]::after{content:" (nicht mitgeschnitten)";color:#888;font-size:80%;display:inline-block;text-decoration:none}
+.ziel{font-size:28px;margin:30px 0}
+</style></head><body><header><h1>D · Kodierungen und Antworttypen</h1><p class="legend">Alles <b class="g">grün</b> = in Ordnung · <b class="r">rot</b> = Fehler · <b class="x">grau</b> = absichtlich leer</p></header><main><p><a href="http://www.rendertest.test/">← Übersicht</a></p><p class="hint">Jeden Link anklicken. Die Zielseite zeigt das erwartete Ergebnis, zurück geht es per Link oder Zurück-Taste.</p><table><tr><th>Nr.</th><th>Link</th><th>Erwartet nach Klick</th><th></th></tr><tr><td class="nr">D1</td><td><a href="/kodierung/gzip.html">HTML mit <code>Content-Encoding: gzip</code></a></td><td>„✓ gzip korrekt dekodiert“</td><td class="res"></td></tr><tr><td class="nr">D2</td><td><a href="/kodierung/deflate.html">HTML mit <code>Content-Encoding: deflate</code></a></td><td>„✓ deflate korrekt dekodiert“</td><td class="res"></td></tr><tr><td class="nr">D3</td><td><a href="/kodierung/zstd.html">HTML mit <code>Content-Encoding: zstd</code></a></td><td>„✓ zstd korrekt dekodiert“</td><td class="res"></td></tr><tr><td class="nr">D4</td><td><a href="/kodierung/chunked.html">HTML mit <code>Transfer-Encoding: chunked</code></a></td><td>„✓ chunked korrekt zusammengesetzt“</td><td class="res"></td></tr><tr><td class="nr">D5</td><td><a href="/kodierung/gzip-chunked.html">gzip und chunked zusammen</a></td><td>„✓ gzip + chunked korrekt“</td><td class="res"></td></tr><tr><td class="nr">D6</td><td><a href="/kodierung/cp1252-meta.html">windows-1252, nur per <code>&lt;meta charset&gt;</code></a></td><td><b>Umlaute: äöüß ÄÖÜ €</b></td><td class="res"></td></tr><tr><td class="nr">D7</td><td><a href="/kodierung/cp1252-header.html">windows-1252, nur per Content-Type-Header</a></td><td><b>Umlaute: äöüß ÄÖÜ €</b></td><td class="res"></td></tr><tr><td class="nr">D8</td><td><a href="/kodierung/utf8-ohne-angabe.html">UTF-8 ohne jede Zeichensatz-Angabe</a></td><td><b>Umlaute: äöüß ÄÖÜ €</b></td><td class="res"></td></tr><tr><td class="nr">D9</td><td><a href="/kodierung/text.txt">Reiner Text (<code>text/plain</code>)</a></td><td>Text mit sichtbaren, nicht wirksamen Tags</td><td class="res"></td></tr><tr><td class="nr">D10</td><td><a href="/kodierung/daten.json">JSON (<code>application/json</code>)</a></td><td>JSON als Text</td><td class="res"></td></tr><tr><td class="nr">D11</td><td><a href="/kodierung/bild.png">Bild als Hauptantwort</a></td><td>grünes Feld mit weißem Haken</td><td class="res"></td></tr><tr><td class="nr">D12</td><td><a href="/kodierung/fehlt.html"><code>404</code>-Antwort mit HTML-Inhalt</a></td><td>„✓ Auch 404-Seiten werden gerendert“</td><td class="res"></td></tr></table><p><a href="http://www.rendertest.test/">← Übersicht</a></p></main></body></html>

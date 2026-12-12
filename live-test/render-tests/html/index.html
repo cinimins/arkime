@@ -1,0 +1,21 @@
+<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Render-Testseiten · Übersicht</title><style>
+body{font-family:system-ui,sans-serif;margin:0;color:#222;background:#fafafa}
+header{background:#34495e;color:#fff;padding:14px 28px} header h1{margin:0;font-size:24px}
+.legend{margin:6px 0 0;font-size:14px}
+.legend b.g{color:#7ee787} .legend b.r{color:#ff8a80} .legend b.x{color:#ccc}
+main{padding:12px 28px 60px;max-width:1100px}
+table{border-collapse:collapse;width:100%;background:#fff;margin:10px 0 22px}
+th,td{border:1px solid #ccc;padding:6px 8px;text-align:left;vertical-align:middle}
+th{background:#eef1f4} td.nr{width:40px;color:#666} td.res{width:300px}
+.ok{color:#1a7f37;font-weight:bold} .bad{color:#c00;font-weight:bold} .grau{color:#777}
+.box{display:inline-block;width:64px;height:64px;background:#d00;position:relative;vertical-align:middle}
+.box img{position:absolute;left:0;top:0;width:64px;height:64px}
+.box.leer{background:#bbb}
+.bg{display:inline-block;width:64px;height:64px;background-color:#d00;background-size:64px 64px;background-repeat:no-repeat;vertical-align:middle}
+.hint{font-size:13px;color:#555}
+code{background:#eef1f4;padding:0 3px}
+a[title^="Captured"]::after{content:" \25CF  mitgeschnitten";color:#1a7f37;font-size:80%}
+a[title^="Not in capture"]{color:#888;text-decoration:line-through}
+a[title^="Not in capture"]::after{content:" (nicht mitgeschnitten)";color:#888;font-size:80%;display:inline-block;text-decoration:none}
+.ziel{font-size:28px;margin:30px 0}
+</style></head><body><header><h1>Render-Testseiten · Übersicht</h1><p class="legend">Alles <b class="g">grün</b> = in Ordnung · <b class="r">rot</b> = Fehler · <b class="x">grau</b> = absichtlich leer</p></header><main><p>Diese Seiten prüfen das Rendern mitgeschnittener HTTP-Antworten in Arkime. Jede Seite enthält eine Tabelle mit Prüfung, Erwartung und Ergebnis. Bei korrektem Verhalten ist alles <span class="ok">grün</span>.</p><ul style="font-size:18px;line-height:1.9"><li><a href="/js.html">A · JavaScript darf nie laufen</a></li><li><a href="/bilder.html">B · Bilder und CSS nachladen</a></li><li><a href="/navigation.html">C · Navigation durch mitgeschnittene Seiten</a></li><li><a href="http://www.rendertest.test/kodierung.html">D · Kodierungen und Antworttypen</a> (andere pcap)</li></ul><p class="hint">Alle Links hier sind mitgeschnitten und müssen den grünen Zusatz „● mitgeschnitten“ tragen. Unten rechts zeigt Arkime ein Info-Feld mit der Session und dem Zeitpunkt der Antwort.</p></main></body></html>

@@ -1,0 +1,62 @@
+# Test stack for the http-render patch: OpenSearch + Arkime with patched viewer,
+# plus the Playwright tests (profile "test", only started by ./test.sh).
+#   docker compose up -d   -> browse http://localhost:8005 (admin/admin)
+#   ./test.sh [--clean]    -> automatic tests, see README.md
+# Variables:
+#   ARKIME_VERSION  Arkime image tag                      (default v6.9.3)
+#   VIEWER_DIR      directory with the patched viewer     (default ../arkime/viewer)
+#   ARKIME_PORT     port on 127.0.0.1 for the viewer      (default 8005)
+services:
+  opensearch:
+    image: opensearchproject/opensearch:3.10.1
+    environment:
+      - discovery.type=single-node
+      - DISABLE_SECURITY_PLUGIN=true
+      - DISABLE_INSTALL_DEMO_CONFIG=true
+      - OPENSEARCH_JAVA_OPTS=-Xms1g -Xmx1g
+    ports:
+      - "127.0.0.1:9200:9200"
+    volumes:
+      - os-data:/usr/share/opensearch/data
+
+  arkime:
+    image: ghcr.io/arkime/arkime/arkime:${ARKIME_VERSION:-v6.9.3}
+    depends_on:
+      - opensearch
+    command: ["/start.sh"]
+    ports:
+      - "127.0.0.1:${ARKIME_PORT:-8005}:8005"
+    volumes:
+      - ./start.sh:/start.sh:ro
+      - ./config.ini:/opt/arkime/etc/config.ini:ro
+      - ./pcap:/pcap:ro                        # own captures (real timestamps)
+      - ./render-tests/pcap:/pcap-render:ro    # render test pages (fixed time 2026-12-01)
+      - arkime-raw:/opt/arkime/raw
+      # patched viewer files
+      - ${VIEWER_DIR:-../arkime/viewer}/httpRender.js:/opt/arkime/viewer/httpRender.js:ro
+      - ${VIEWER_DIR:-../arkime/viewer}/decode.js:/opt/arkime/viewer/decode.js:ro
+      - ${VIEWER_DIR:-../arkime/viewer}/apiSessions.js:/opt/arkime/viewer/apiSessions.js:ro
+      - ${VIEWER_DIR:-../arkime/viewer}/viewer.js:/opt/arkime/viewer/viewer.js:ro
+      - ${VIEWER_DIR:-../arkime/viewer}/views/sessionPackets.pug:/opt/arkime/viewer/views/sessionPackets.pug:ro
+    healthcheck:
+      # the viewer only starts listening after the pcaps are imported
+      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' http://localhost:8005/ | grep -q 401"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 20s
+
+  tests:
+    profiles: ["test"]
+    build: ./tests
+    depends_on:
+      arkime:
+        condition: service_healthy
+    environment:
+      - BASE_URL=http://arkime:8005
+    volumes:
+      - ./results:/tests/results
+
+volumes:
+  os-data:
+  arkime-raw:
