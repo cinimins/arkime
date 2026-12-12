@@ -531,6 +531,12 @@ class ItemHTTPStream extends ItemTransform {
   bodyNum = 0;
   runningStreams = 0;
   itemPos = 0;
+  // Parsed start line and header lines per direction, attached to header items
+  startLine = ['', ''];
+  headerLines = [[], []];
+  responseNum = 0;
+
+  static MAX_HEADER_LINES = 500;
 
   constructor (options) {
     super({ maxPeekItems: 3 });
@@ -543,13 +549,19 @@ class ItemHTTPStream extends ItemTransform {
     return (item.data.length >= 4 && item.data.slice(0, 4).toString() === 'HTTP');
   }
 
+  // Responses that can carry a body worth rendering (RFC 9110 section 6.4.1)
+  static responseMayHaveBody (code, method) {
+    if (!Number.isInteger(code) || code < 200 || code === 204 || code === 304) { return false; }
+    return method !== 'HEAD' && method !== 'CONNECT';
+  }
+
   // Captured traffic is untrusted, a bad length is treated as no body
   static parseContentLength (str) {
     const len = /^\s*\d+\s*$/.test(str) ? parseInt(str, 10) : 0;
     return Number.isSafeInteger(len) ? len : 0;
   }
 
-  add (item, endPos) {
+  add (item, endPos, http) {
     this.itemPos++;
     const buf = {
       client: item.client,
@@ -557,6 +569,9 @@ class ItemHTTPStream extends ItemTransform {
       data: item.data.slice(this.startPos[item.client], endPos),
       itemPos: this.itemPos
     };
+    if (http) {
+      buf.http = http;
+    }
 
     this.startPos[item.client] = endPos;
     this.push(buf);
@@ -579,6 +594,8 @@ class ItemHTTPStream extends ItemTransform {
       upper = line;
       this.contentLength[item.client] = 0;
       this.transferEncoding[item.client] = '';
+      this.startLine[item.client] = line;
+      this.headerLines[item.client] = [];
       if (upper.startsWith('CONNECT')) {
         this.states[item.client] = ItemHTTPStream.STATES.req;
         this.method = 'CONNECT';
@@ -605,9 +622,16 @@ class ItemHTTPStream extends ItemTransform {
         } else {
           this.states[item.client] = ItemHTTPStream.STATES.req_body;
         }
-        this.add(item, endPos + 1);
+        this.add(item, endPos + 1, {
+          type: 'request',
+          method: this.method,
+          url: this.url,
+          startLine: this.startLine[item.client],
+          headers: this.headerLines[item.client]
+        });
         break;
       }
+      this.addHeaderLine(item.client, line);
       upper = line.toUpperCase();
       if (upper.startsWith('CONTENT-LENGTH')) {
         this.contentLength[item.client] = ItemHTTPStream.parseContentLength(upper.substring(15));
@@ -645,9 +669,18 @@ class ItemHTTPStream extends ItemTransform {
         } else {
           this.states[item.client] = ItemHTTPStream.STATES.res_body;
         }
-        this.add(item, endPos + 1);
+        this.add(item, endPos + 1, {
+          type: 'response',
+          status: this.code,
+          method: this.method,
+          responseNum: ++this.responseNum,
+          renderable: ItemHTTPStream.responseMayHaveBody(this.code, this.method),
+          startLine: this.startLine[item.client],
+          headers: this.headerLines[item.client]
+        });
         break;
       }
+      this.addHeaderLine(item.client, line);
       upper = line.toUpperCase();
       if (upper.startsWith('CONTENT-LENGTH')) {
         this.contentLength[item.client] = ItemHTTPStream.parseContentLength(upper.substring(15));
@@ -673,6 +706,17 @@ class ItemHTTPStream extends ItemTransform {
     } /* switch */
 
     return endPos + 1;
+  }
+
+  addHeaderLine (client, line) {
+    const lines = this.headerLines[client];
+    if (lines.length >= ItemHTTPStream.MAX_HEADER_LINES) { return; }
+    // Folded continuation line belongs to the previous header
+    if (lines.length > 0 && (line[0] === ' ' || line[0] === '\t')) {
+      lines[lines.length - 1] += ' ' + line.trim();
+    } else {
+      lines.push(line);
+    }
   }
 
   msgEnd (item) {

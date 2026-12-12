@@ -544,6 +544,17 @@ onUnmounted(() => {
 .packet-container .imagetag:hover {
   position: relative;
 }
+
+/* render http response button */
+.packet-container .http-render {
+  float: right;
+  margin: 2px 0 2px 6px;
+}
+.packet-container .http-render .btn {
+  padding: 0 6px;
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
 .packet-container .srccol .src-col-tip,
 .packet-container .dstcol .dst-col-tip,
 .packet-container .imagetag .img-tip {
