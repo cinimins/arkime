@@ -1,0 +1,53 @@
+diff --git a/capture/db.c b/capture/db.c
+index 9b9b7b3..bbef940 100644
+--- a/capture/db.c
++++ b/capture/db.c
+@@ -28,6 +28,7 @@ LOCAL MMDB_s           *geoASN;
+ #define ARKIME_MIN_DB_VERSION 83
+ 
+ int                     arkimeDbVersion = 0;
++extern uint64_t         totalReadPackets;
+ extern uint64_t         totalPackets;
+ LOCAL  uint64_t         totalSessions ARKIME_CACHE_ALIGN = 0;
+ LOCAL  uint64_t         totalSessionBytes ARKIME_CACHE_ALIGN;
+@@ -3032,7 +3033,7 @@ void arkime_db_exit()
+ 
+     if (config.debug) {
+         LOG("totalPackets: %" PRIu64 " totalSessions: %" PRIu64 " writtenBytes: %" PRIu64 " unwrittenBytes: %" PRIu64 " pstats: %" PRIu64 "/%" PRIu64 "/%" PRIu64 "/%" PRIu64 "/%" PRIu64 "/%" PRIu64 "/%" PRIu64 "/%" PRIu64,
+-            totalPackets, totalSessions, arkime_packet_written_bytes(), arkime_packet_unwritten_bytes(),
++            totalReadPackets, totalSessions, arkime_packet_written_bytes(), arkime_packet_unwritten_bytes(),
+             packetStats[ARKIME_PACKET_DO_PROCESS],
+             packetStats[ARKIME_PACKET_IP_DROPPED],
+             packetStats[ARKIME_PACKET_OVERLOAD_DROPPED],
+diff --git a/capture/packet.c b/capture/packet.c
+index 533308f..41fb9af 100644
+--- a/capture/packet.c
++++ b/capture/packet.c
+@@ -21,6 +21,7 @@ extern ArkimeConfig_t        config;
+ 
+ ArkimePcapFileHdr_t          pcapFileHeader;
+ 
++uint64_t                     totalReadPackets;
+ uint64_t                     totalPackets;
+ LOCAL uint64_t               totalBytes;
+ 
+diff --git a/capture/reader-scheme.c b/capture/reader-scheme.c
+index e4867ae..53f58a2 100644
+--- a/capture/reader-scheme.c
++++ b/capture/reader-scheme.c
+@@ -67,6 +67,7 @@ extern ArkimeFieldOps_t     readerFieldOps[256];
+ ArkimeSchemeAction_t       *schemeActions[256];
+ extern ArkimeFilenameOps_t  readerFilenameOps[256];
+ extern int                  readerFilenameOpsNum;
++extern uint64_t             totalReadPackets;
+ 
+ #define SWAP32(x) ((((x)&0xff000000) >> 24) | (((x)&0x00ff0000) >> 8) | (((x)&0x0000ff00) << 8) | (((x)&0x000000ff) << 24))
+ #define SWAP16(x) ((((x)&0xff00) >> 8) | (((x)&0x00ff) << 8))
+@@ -1011,6 +1012,7 @@ int arkime_reader_scheme_process(const char *uri, uint8_t *data, int len, const
+                 len -= need;
+                 readerState.tmpBufferLen = 0;
+             }
++            totalReadPackets++;
+             readerState.state = ARKIME_SCHEME_PACKET;
+             readerState.packet = arkime_packet_alloc();
+             struct arkime_pcap_sf_pkthdr *h = (struct arkime_pcap_sf_pkthdr *)pheader;

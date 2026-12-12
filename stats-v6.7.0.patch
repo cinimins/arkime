@@ -1,0 +1,37 @@
+diff --git a/capture/arkime.h b/capture/arkime.h
+index 3263346..c565c3a 100644
+--- a/capture/arkime.h
++++ b/capture/arkime.h
+@@ -667,6 +667,7 @@ typedef struct {
+     ARKIME_CACHE_ALIGN uint64_t totalSessions;
+     ARKIME_CACHE_ALIGN uint64_t totalSessionBytes;
+     ARKIME_CACHE_ALIGN uint64_t packetStats[ARKIME_PACKET_MAX];
++    ARKIME_CACHE_ALIGN uint64_t totalReadPackets; // packets read by the scheme reader
+ } ARKIME_CACHE_ALIGN ArkimeCounters_t;
+ 
+ extern ArkimeCounters_t       arkimeCounters;
+diff --git a/capture/db.c b/capture/db.c
+index 8ff534f..299f218 100644
+--- a/capture/db.c
++++ b/capture/db.c
+@@ -3089,7 +3089,7 @@ void arkime_db_exit()
+ 
+     if (config.debug) {
+         LOG("totalPackets: %" PRIu64 " totalSessions: %" PRIu64 " writtenBytes: %" PRIu64 " unwrittenBytes: %" PRIu64 " pstats: %" PRIu64 "/%" PRIu64 "/%" PRIu64 "/%" PRIu64 "/%" PRIu64 "/%" PRIu64 "/%" PRIu64 "/%" PRIu64,
+-            arkimeCounters.totalPackets, arkimeCounters.totalSessions, arkime_packet_written_bytes(), arkime_packet_unwritten_bytes(),
++            arkimeCounters.totalReadPackets, arkimeCounters.totalSessions, arkime_packet_written_bytes(), arkime_packet_unwritten_bytes(),
+             arkimeCounters.packetStats[ARKIME_PACKET_DO_PROCESS],
+             arkimeCounters.packetStats[ARKIME_PACKET_IP_DROPPED],
+             arkimeCounters.packetStats[ARKIME_PACKET_OVERLOAD_DROPPED],
+diff --git a/capture/reader-scheme.c b/capture/reader-scheme.c
+index 62fc298..e17c08f 100644
+--- a/capture/reader-scheme.c
++++ b/capture/reader-scheme.c
+@@ -1014,6 +1014,7 @@ int arkime_reader_scheme_process(const char *uri, uint8_t *data, int len, const
+                 len -= need;
+                 readerState.tmpBufferLen = 0;
+             }
++            ARKIME_THREAD_INCR(arkimeCounters.totalReadPackets);
+             readerState.state = ARKIME_SCHEME_PACKET;
+             readerState.packet = arkime_packet_alloc();
+             struct arkime_pcap_sf_pkthdr *h = (struct arkime_pcap_sf_pkthdr *)pheader;
